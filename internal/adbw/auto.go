@@ -1,17 +1,14 @@
 package adbw
 
 import (
-	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"log"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -140,7 +137,7 @@ func runAuto() error {
 	if cfg.ADB == "" {
 		return errors.New("adb isn't installed")
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	ctx, stop := untilKilled()
 	defer stop()
 	if st, err := os.Stat(cfg.LogFile()); err == nil && st.Size() > 1<<20 {
 		_ = os.Truncate(cfg.LogFile(), 0)

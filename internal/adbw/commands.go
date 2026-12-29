@@ -325,7 +325,9 @@ func pairByCode(secret string) error {
 	if _, err := ensureServer(); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	kctx, kcancel := untilKilled()
+	defer kcancel()
+	ctx, cancel := context.WithTimeout(kctx, 30*time.Second)
 	defer cancel()
 	inst := ""
 	bctx, stop := context.WithCancel(ctx)

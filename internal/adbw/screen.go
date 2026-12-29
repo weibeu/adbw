@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -78,13 +80,19 @@ func (t *tracker) done(s *session) bool {
 	return len(t.out.Connected) > 0 && (!t.needPair || t.out.Paired) && s.quiet(settleFor)
 }
 
+// untilKilled ends when adbw is told to stop, such as by its terminal window
+// closing. Dying right away would leave dns-sd running for good.
+func untilKilled() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), syscall.SIGHUP, syscall.SIGTERM)
+}
+
 // search finds and connects phones. In a terminal it shows what to do on the
 // phone and waits; otherwise it gives up after a few seconds.
 func search(want func(serial, name string) bool, needPair bool) outcome {
 	if _, err := ensureServer(); err != nil {
 		return outcome{Err: err}
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := untilKilled()
 	s := newSession(ctx, want)
 	defer s.wait()
 	defer cancel()
@@ -105,6 +113,9 @@ func search(want func(serial, name string) bool, needPair bool) outcome {
 				}
 			case <-deadline:
 				return t.out
+			case <-ctx.Done():
+				t.out.Err = errCancelled
+				return t.out
 			}
 		}
 	}
@@ -113,12 +124,11 @@ func search(want func(serial, name string) bool, needPair bool) outcome {
 	if needPair {
 		m.showQR()
 	}
-	final, err := tea.NewProgram(m, tea.WithOutput(os.Stderr)).Run()
-	if err != nil && t.out.Err == nil {
-		t.out.Err = err
-	}
-	if final.(*screen).cancelled {
+	_, err := tea.NewProgram(m, tea.WithOutput(os.Stderr), tea.WithContext(ctx)).Run()
+	if m.cancelled || ctx.Err() != nil {
 		t.out.Err = errCancelled
+	} else if err != nil && t.out.Err == nil {
+		t.out.Err = err
 	}
 	return t.out
 }

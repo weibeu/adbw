@@ -44,6 +44,8 @@ not() { ! "$@"; }
 conns() { grep -c . "$STUB_DIR/conn"; }
 run() { out=$("$ADBW" "$@" </dev/null 2>&1); rc=$?; }
 
+helpers() { ps -Ao args | grep -c "^bash $here/stub-dns-sd ${1:-}"; } # how many run now
+
 # A fresh world: two phones, "Ana's S25" paired and "Ben's Pixel" not.
 reset() {
 	rm -rf "$STUB_DIR"/{state,agents,server,broken-server,blocked,secret,pairs-as,timeout}
@@ -169,8 +171,7 @@ check "not a code" says "6 digits"
 reset; advertise SER2 "$P2"; echo "$P2" >"$STUB_DIR/pairs-as"; echo any >"$STUB_DIR/secret"; echo 604800000 >"$STUB_DIR/timeout"
 tty_start
 check "screen: names the phone to pair" until_screen "Ben's Pixel is nearby but not paired"
-qr=$(ps -Ao args | grep -c '[s]tub-dns-sd -B _adb-tls-pairing')
-check "screen: waits for a scan" test "$qr" -ge 1
+check "screen: waits for a scan" test "$(helpers "-B _adb-tls-pairing")" -ge 1
 echo "adb-SER2-abc123|_adb-tls-pairing._tcp|$PAIR" >>"$STUB_DIR/ads"
 check "screen: offers to type a code when the phone shows one" until_screen "is showing a pairing code"
 keys 123456
@@ -193,6 +194,11 @@ check "and is connected" test "$(conns)" = 1
 reset
 tty_start; until_screen "Waiting for a phone"; keys '\x03'; tty_end
 check "ctrl+c leaves with 130" test "$rc" = 130
+
+reset
+tty_start; until_screen "Waiting for a phone"; pkill -HUP -x -P "$tty" adbw; tty_end
+sleep 0.2
+check "closing the window leaves nothing running" test "$(helpers)" = 0
 
 echo "auto"
 reset; both_paired; advertise SER1 "$P1"; run
@@ -220,6 +226,6 @@ check "off" not test -f "$STUB_DIR/agents/io.github.weibeu.adbw.plist"
 echo
 echo "$pass passed, $fail failed"
 sleep 0.2
-left=$(ps -Ao args | grep -c "[s]tub-dns-sd")
+left=$(helpers)
 [[ $left == 0 ]] || { echo "$left dns-sd processes left behind"; fail=1; }
 [[ $fail == 0 ]]

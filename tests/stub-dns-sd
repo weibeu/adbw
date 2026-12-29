@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # A fake dns-sd. $STUB_DIR/ads lists advertised services: instance|service|port
 # Like the real one, it never exits; new lines in ads show up while it runs.
+trap '' HUP # the real one outlives its terminal, too
 cd "$STUB_DIR" || exit 1
 case $1 in
 -B)
