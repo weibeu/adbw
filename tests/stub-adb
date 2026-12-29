@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# A fake adb. State lives in $STUB_DIR:
+#   phones     port|serial|name|model|paired(yes/no)
+#   conn       connected transports, one per line
+#   server     the "server"'s pid; broken-server: it can't reach the network
+#   calls      every command it got
+cd "$STUB_DIR" || exit 1
+echo "$*" >>calls
+start() { [[ -f server ]] || { echo "99999$RANDOM" >server; : >conn; [[ $ADB_MDNS_AUTO_CONNECT == 0 ]] || echo auto >>calls; }; }
+field() { awk -F'|' -v p="$1" -v n="$2" '$1==p{print $n}' phones; }
+case $1 in
+start-server) start ;;
+kill-server) rm -f server broken-server; : >conn ;;
+devices)
+	start
+	echo "List of devices attached"
+	while read -r id state; do echo "$id	${state:-device} transport_id:1"; done <conn
+	echo
+	;;
+connect)
+	start
+	port=${2##*:}
+	if [[ -f broken-server ]]; then echo "failed to connect to '$2': No route to host"
+	elif [[ $(field "$port" 5) == yes ]]; then
+		grep -qxF "$2" conn || echo "$2" >>conn
+		echo "connected to $2"
+	else echo "failed to connect to $2"; fi
+	;;
+disconnect)
+	grep -vxF -- "$2" conn | grep -v "^$2 " >conn.new
+	mv conn.new conn
+	echo "disconnected $2"
+	;;
+pair)
+	want=$(cat secret 2>/dev/null)
+	if [[ $3 == "$want" || $want == any ]]; then
+		port=$(cat pairs-as)
+		sed -i '' "s/^\($port|.*\)|no$/\1|yes/" phones
+		echo "Successfully paired to $2 [guid=adb-$(field "$port" 2)-abc123]"
+	else echo "Failed: Wrong password or connection was dropped."; fi
+	;;
+-s)
+	id=$2
+	shift 2
+	port=${id##*:}
+	[[ $id == *._adb-tls-connect._tcp ]] && port=$(awk -F'|' -v s="$(sed 's/^adb-\(.*\)-.*/\1/' <<<"$id")" '$2==s{print $1}' phones)
+	case "$*" in
+	*getprop\ ro.serialno*) printf '%s\n' "$(field "$port" 2)" "$(field "$port" 4)" "$(field "$port" 3)" "$(cat timeout 2>/dev/null || echo 0)" ;;
+	*exit*) exit 7 ;;
+	*) echo "ran on $(field "$port" 3): $*" ;;
+	esac
+	;;
+*) echo "plain: $*" ;;
+esac

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+echo "launchctl $1" >>"$STUB_DIR/calls"
+[[ $1 != bootout ]] || exit 3
